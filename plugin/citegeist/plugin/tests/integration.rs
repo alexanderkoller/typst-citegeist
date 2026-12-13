@@ -18,6 +18,8 @@ struct MyEntryWithValueNames {
 
 #[derive(Debug, Deserialize)]
 struct MyEntryWithDates {
+    fields: HashMap<String, String>,
+    date_errors: HashMap<String, String>,
     parsed_dates: HashMap<String, ParsedDate>,
 }
 
@@ -268,17 +270,29 @@ fn test_parsed_dates_include_time_and_offset() {
 }
 
 #[test]
-fn test_ill_formed_dates_are_errors() {
-    let bib = r#"
-@misc{bad-date,
-    title = "Bad Date",
-    date = {not-a-date},
-}
-"#;
-    let message = parse_bib_error(bib, &[], &[]);
-
-    assert!(message.contains("invalid date in entry `bad-date`"));
-    assert!(message.contains("field `date`"));
+fn test_date_errors_are_local_to_each_field_and_entry() {
+    let entries = parse_bib_dates(
+        r#"
+@misc{mixed, year = {c1988}, origdate = {1900}, urldate = {bad}}
+@misc{valid, date = {2024}}
+@misc{undated, title = {Undated}}
+"#,
+    );
+    let mixed = &entries["mixed"];
+    assert_eq!(mixed.fields["year"], "c1988");
+    assert_eq!(mixed.fields["urldate"], "bad");
+    assert_eq!(mixed.date_errors.len(), 2);
+    assert!(!mixed.date_errors["date"].is_empty());
+    assert!(!mixed.date_errors["urldate"].is_empty());
+    assert_eq!(mixed.parsed_dates.len(), 1);
+    assert_eq!(
+        mixed.parsed_dates["origdate"].start.as_ref().unwrap().year,
+        1900
+    );
+    assert!(entries["valid"].date_errors.is_empty());
+    assert!(entries["valid"].parsed_dates.contains_key("date"));
+    assert!(entries["undated"].date_errors.is_empty());
+    assert!(entries["undated"].parsed_dates.is_empty());
 }
 
 #[test]

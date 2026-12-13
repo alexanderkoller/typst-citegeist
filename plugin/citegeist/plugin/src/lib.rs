@@ -39,6 +39,7 @@ struct MyEntry {
     fields: IndexMap<String, String>,
     parsed_names: IndexMap<String, Vec<MyPerson>>,
     parsed_dates: IndexMap<String, MyDate>,
+    date_errors: IndexMap<String, String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -181,7 +182,7 @@ pub fn get_bib_map(
     for (position, entry) in bibliography.iter().enumerate() {
         ret.insert(
             entry.key.clone(),
-            convert_entry(entry, position, keep_raw_names, sentence_case_titles)?,
+            convert_entry(entry, position, keep_raw_names, sentence_case_titles),
         );
     }
 
@@ -193,7 +194,7 @@ fn convert_entry(
     position: usize,
     keep_raw_names: bool,
     sentence_case_titles: bool,
-) -> Result<MyEntry, String> {
+) -> MyEntry {
     let mut ret = MyEntry {
         entry_type: entry.entry_type.to_string(),
         entry_key: entry.key.clone(),
@@ -201,6 +202,7 @@ fn convert_entry(
         fields: IndexMap::with_capacity(entry.fields.len()),
         parsed_names: IndexMap::new(),
         parsed_dates: IndexMap::new(),
+        date_errors: IndexMap::new(),
     };
 
     for (key, chunks) in &entry.fields {
@@ -223,8 +225,25 @@ fn convert_entry(
         }
     }
 
-    insert_date_fields(&mut ret.parsed_dates, entry)
-        .map_err(|e| format!("invalid date in entry `{}`: {e}", entry.key))?;
+    for (key, date) in [
+        ("date", entry.date()),
+        ("eventdate", entry.event_date()),
+        ("urldate", entry.url_date()),
+        ("origdate", entry.orig_date()),
+    ] {
+        match date {
+            Ok(PermissiveType::Typed(date)) => {
+                ret.parsed_dates.insert(key.into(), date_to_map(date));
+            }
+            Err(RetrievalError::Missing(_)) => {}
+            Ok(PermissiveType::Chunks(_)) => {
+                ret.date_errors.insert(key.into(), "invalid date".into());
+            }
+            Err(err) => {
+                ret.date_errors.insert(key.into(), err.to_string());
+            }
+        }
+    }
 
     // Fall back to the accessor if title wasn't a direct field
     // (entry.title() resolves aliases like maintitle).
@@ -238,34 +257,7 @@ fn convert_entry(
         }
     }
 
-    Ok(ret)
-}
-
-fn insert_date_fields(
-    parsed_dates: &mut IndexMap<String, MyDate>,
-    entry: &Entry,
-) -> Result<(), String> {
-    maybe_insert_date(parsed_dates, "date", entry.date())?;
-    maybe_insert_date(parsed_dates, "eventdate", entry.event_date())?;
-    maybe_insert_date(parsed_dates, "urldate", entry.url_date())?;
-    maybe_insert_date(parsed_dates, "origdate", entry.orig_date())?;
-    Ok(())
-}
-
-fn maybe_insert_date(
-    parsed_dates: &mut IndexMap<String, MyDate>,
-    key: &str,
-    date: Result<PermissiveType<Date>, RetrievalError>,
-) -> Result<(), String> {
-    match date {
-        Ok(PermissiveType::Typed(date)) => {
-            parsed_dates.insert(key.into(), date_to_map(date));
-            Ok(())
-        }
-        Ok(PermissiveType::Chunks(_)) => Err(format!("field `{key}` is not a valid date")),
-        Err(RetrievalError::Missing(_)) => Ok(()),
-        Err(err) => Err(format!("field `{key}` is not a valid date: {err}")),
-    }
+    ret
 }
 
 fn date_to_map(date: Date) -> MyDate {

@@ -66,7 +66,8 @@ This will print the bibtex entry for the key `bender-koller-2020-climbing`:
 			approximate: false,
 			start: (year: 2020, month: 7)
 		)
-	)
+	),
+	date_errors: (:)
 )
 ```
 
@@ -116,7 +117,26 @@ Undefined name options are omitted from the name dictionary instead of being rep
 
 ## Parsed dates
 
-The `parsed_dates` entry contains all BibLaTeX date fields parsed by the Typst biblatex crate. This is the canonical way to consume date information from Citegeist. It currently contains `date`, `eventdate`, `urldate`, and `origdate` when these dates are defined.
+Every entry has two dictionaries for dates. Both use the canonical keys `date`, `eventdate`, `urldate`, and `origdate`.
+
+- `parsed_dates` contains the dates that the biblatex crate parsed successfully.
+- `date_errors` maps each date that failed to parse to a diagnostic string. Check for the key when handling errors, as the wording can change. If there are no errors, the dictionary is empty.
+
+A missing date appears in neither dictionary. When biblatex builds a publication date from `year`, `month`, and `day`, the result or error goes under `date`. An explicit `date` takes precedence even if it is invalid.
+
+By default, `load-bibliography` keeps the entry and its original date fields in `fields` when a date fails to parse. Other dates in the same entry remain available.
+
+```typst
+#let bib = load-bibliography("@book{x, year={c1988}, origdate={1900}}")
+#assert.eq(bib.x.fields.year, "c1988")
+#assert("date" in bib.x.date_errors)
+#assert("date" not in bib.x.parsed_dates)
+#assert.eq(bib.x.parsed_dates.origdate.start.year, 1900)
+```
+
+This default is called `on-invalid-date: "report"`. To stop at the first invalid date, use `load-bibliography(bibtex_string, on-invalid-date: "error")`. The error identifies the entry and the date field. BibTeX syntax errors still abort loading in either mode.
+
+### Date structure
 
 Every parsed date dictionary contains these fields:
 
@@ -126,7 +146,7 @@ Every parsed date dictionary contains these fields:
 - `start`: the start datetime for `at`, `after`, and `between` dates.
 - `end`: the end datetime for `before` and `between` dates.
 
-Datetime dictionaries contain `year` and may contain `month`, `day`, and `time`. Months and days are represented as one-based numbers. Year-only and year-month dates are valid and simply omit the missing fields. Ill-formed dates abort parsing with an error.
+Datetime dictionaries contain `year` and may contain `month`, `day`, and `time`. Months and days are represented as one-based numbers. Year-only and year-month dates are valid and simply omit the missing fields.
 
 The `kind`, `start`, and `end` fields represent BibLaTeX date ranges and open ranges:
 
@@ -197,7 +217,15 @@ UTC offsets are represented as `(kind: "utc")`; numeric offsets use `(kind: "off
 
 The function `load-bibliography` returns a dictionary with one element per bibliography entry in your Bibtex file. The key of the dictionary element is the Bibtex key (in the example, `bender-koller-2020-climbing`); the value is a data structure representing a Bibtex entry.
 
-A Bibtex entry is represented as another dictionary, see the example above. It has six keys: `entry_type` is the Bibtex entry type (e.g. `inproceedings` or `article`); `entry_key` is the key of the Bibtex entry; `position` is the zero-based position of the entry in the bibliography; `parsed_names` contains parsed author/editor/translator names; `parsed_dates` contains parsed date information; and `fields` contains the Bibtex fields of the entry.
+Each entry is a dictionary with seven keys.
+
+- `entry_type` is the BibTeX entry type, such as `inproceedings` or `article`.
+- `entry_key` is the citation key.
+- `position` is the zero-based position in the returned bibliography.
+- `fields` contains the entry's BibTeX fields as strings.
+- `parsed_names` contains [parsed name lists](#parsed-names).
+- `parsed_dates` contains [successfully parsed dates](#parsed-dates).
+- `date_errors` contains [date parsing diagnostics](#parsed-dates) by field.
 
 If duplicate entries are filtered with `on-duplicate`, `position` is counted after deduplication, so the returned entries are numbered from 0 without gaps.
 
@@ -238,7 +266,7 @@ cargo test --manifest-path plugin/citegeist/plugin/Cargo.toml
 ## 0.4.0
 
 - Added canonical `parsed_dates` output for `date`, `eventdate`, `urldate`, and `origdate`, exposing BibLaTeX date kinds, ranges, uncertainty, approximation, incomplete dates, negative years, times, and timezone offsets.
-- Ill-formed dates now abort parsing with an error.
+- Invalid dates are recorded in `date_errors` by default. Set `on-invalid-date: "error"` to abort loading on the first invalid date.
 
 ## 0.3.1
 
